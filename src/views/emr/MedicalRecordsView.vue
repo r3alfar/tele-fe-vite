@@ -15,130 +15,147 @@
             <!-- Page Header -->
             <div class="page-header">
               <div class="page-title">
-                <h2>Medical Records</h2>
-                <NText depth="3">Electronic Medical Records Management System</NText>
+                <h2>Visit History</h2>
+                <NText depth="3">Medical Visit Records and Device Data</NText>
               </div>
               <div class="page-actions">
-                <NButton type="primary" @click="addNewRecord">
+                <NButton @click="showTokenInput = !showTokenInput" type="warning" secondary>
                   <template #icon>
-                    <NIcon><Plus /></NIcon>
+                    <NIcon><Edit /></NIcon>
                   </template>
-                  Add New Record
-                </NButton>
-                <NButton @click="exportRecords">
-                  <template #icon>
-                    <NIcon><Download /></NIcon>
-                  </template>
-                  Export Records
+                  {{ showTokenInput ? 'Hide Token' : 'Set API Token' }}
                 </NButton>
               </div>
             </div>
 
-            <!-- Filters Section -->
-            <NCard title="Search & Filters" class="filters-card">
-              <div class="filters-grid">
-                <!-- Patient Name Search -->
-                <div class="filter-item">
-                  <NText strong>Patient Name</NText>
-                  <NInput
-                    v-model:value="filters.patientName"
-                    placeholder="Search by patient name..."
-                    clearable
-                    @input="handleSearch"
-                  >
-                    <template #prefix>
-                      <NIcon><Search /></NIcon>
+            <!-- Token Input (for testing) -->
+            <NCard v-if="showTokenInput" title="API Configuration (Testing Only)" class="token-card">
+              <NAlert type="warning" style="margin-bottom: 16px;">
+                This is for testing purposes only. In production, use proper authentication flow.
+              </NAlert>
+              <div class="token-input-section">
+                <NInput
+                  v-model:value="tokenInput"
+                  type="password"
+                  placeholder="Enter your API token here..."
+                  show-password-on="click"
+                  style="margin-bottom: 12px;"
+                />
+                <NSpace>
+                  <NButton type="primary" @click="saveToken" :loading="loading">
+                    Save Token
+                  </NButton>
+                  <NButton @click="clearToken">
+                    Clear Token
+                  </NButton>
+                  <NButton @click="refreshData" :loading="loading" secondary>
+                    <template #icon>
+                      <NIcon><Download /></NIcon>
                     </template>
-                  </NInput>
-                </div>
+                    Refresh Data
+                  </NButton>
+                  <NText v-if="tokenInput && tokenInput.length > 0" type="success">
+                    ✓ Token is set
+                  </NText>
+                  <NText v-else type="warning">
+                    ⚠ No token set
+                  </NText>
+                </NSpace>
+              </div>
+            </NCard>
 
+            <!-- Filters Section -->
+            <NCard title="Filter" class="filters-card">
+              <div class="filters-grid">
                 <!-- Device Filter -->
                 <div class="filter-item">
-                  <NText strong>Device Type</NText>
+                  <NText strong>Device</NText>
                   <NSelect
-                    v-model:value="filters.deviceType"
+                    v-model:value="filters.deviceSerial"
                     :options="deviceOptions"
-                    placeholder="All Devices"
+                    placeholder="Select Device"
                     clearable
-                    @update:value="handleDeviceFilter"
+                    @update:value="onDeviceSelect"
                   />
                 </div>
 
                 <!-- Date Range Filter -->
                 <div class="filter-item">
-                  <NText strong>Date Range</NText>
+                  <NText strong>Entry Date</NText>
                   <NDatePicker
-                    v-model:value="filters.dateRange"
-                    type="daterange"
+                    v-model:value="filters.dateStart"
+                    type="date"
                     clearable
-                    format="yyyy-MM-dd"
-                    placeholder="Select date range"
-                    @update:value="handleDateRangeFilter"
+                    format="dd-MM-yyyy"
+                    placeholder="DD-MM-YYYY"
+                    @update:value="(date) => changeDate(date, 'dateStart')"
                   />
+                  <NText>Start</NText>
                 </div>
 
-                <!-- Record Type Filter -->
                 <div class="filter-item">
-                  <NText strong>Record Type</NText>
-                  <NSelect
-                    v-model:value="filters.recordType"
-                    :options="recordTypeOptions"
-                    placeholder="All Types"
+                  <NText strong>Until</NText>
+                  <NDatePicker
+                    v-model:value="filters.dateFinish"
+                    type="date"
                     clearable
-                    @update:value="handleRecordTypeFilter"
+                    format="dd-MM-yyyy"
+                    placeholder="DD-MM-YYYY"
+                    @update:value="(date) => changeDate(date, 'dateFinish')"
                   />
+                  <NText>Finish</NText>
                 </div>
 
-                <!-- Status Filter -->
-                <div class="filter-item">
-                  <NText strong>Status</NText>
-                  <NSelect
-                    v-model:value="filters.status"
-                    :options="statusOptions"
-                    placeholder="All Status"
-                    clearable
-                    @update:value="handleStatusFilter"
-                  />
-                </div>
-
-                <!-- Quick Actions -->
+                <!-- Search Actions -->
                 <div class="filter-item filter-actions">
                   <NSpace>
-                    <NButton @click="clearFilters">Clear Filters</NButton>
-                    <NButton type="primary" @click="applyFilters">Apply Filters</NButton>
+                    <NButton type="primary" @click="searchByDate">
+                      <template #icon>
+                        <NIcon><Search /></NIcon>
+                      </template>
+                      Search
+                    </NButton>
+                    <NButton @click="resetSearch">
+                      <template #icon>
+                        <NIcon><Search /></NIcon>
+                      </template>
+                      Reset
+                    </NButton>
                   </NSpace>
                 </div>
               </div>
             </NCard>
 
-            <!-- Results Summary -->
-            <div class="results-summary">
-              <NSpace align="center">
-                <NText>
-                  Showing {{ paginatedData.length }} of {{ filteredData.length }} records
-                </NText>
-                <NDivider vertical />
-                <NTag v-if="filters.patientName" closable @close="() => { filters.patientName = ''; handleSearch() }">
-                  Patient: {{ filters.patientName }}
-                </NTag>
-                <NTag v-if="filters.deviceType" closable @close="() => { filters.deviceType = null; handleDeviceFilter() }">
-                  Device: {{ getDeviceLabel(filters.deviceType) }}
-                </NTag>
-                <NTag v-if="filters.dateRange" closable @close="() => { filters.dateRange = null; handleDateRangeFilter() }">
-                  Date: {{ formatDateRange(filters.dateRange) }}
-                </NTag>
-                <NTag v-if="filters.recordType" closable @close="() => { filters.recordType = null; handleRecordTypeFilter() }">
-                  Type: {{ getRecordTypeLabel(filters.recordType) }}
-                </NTag>
-                <NTag v-if="filters.status" closable @close="() => { filters.status = null; handleStatusFilter() }">
-                  Status: {{ filters.status }}
-                </NTag>
-              </NSpace>
-            </div>
+            <!-- Patient Name Search -->
+            <NCard class="search-card">
+              <div class="search-container">
+                <NInputGroup>
+                  <NInput
+                    v-model:value="searchTerm"
+                    placeholder="Type Patient Name to Search"
+                    clearable
+                  />
+                  <NButton
+                    type="primary"
+                    :disabled="!searchTerm"
+                    @click="searchByFilter"
+                  >
+                    Search
+                  </NButton>
+                  <NButton :disabled="!searchTerm" @click="clearFilter">
+                    Clear
+                  </NButton>
+                </NInputGroup>
+              </div>
+            </NCard>
 
             <!-- Data Table -->
             <NCard class="data-table-card">
+              <div v-if="loading" class="loading-container">
+                <NSpin size="large" />
+              </div>
               <NDataTable
+                v-else
                 :columns="columns"
                 :data="paginatedData"
                 :loading="loading"
@@ -153,120 +170,21 @@
                 <NPagination
                   v-model:page="currentPage"
                   v-model:page-size="pageSize"
-                  :item-count="filteredData.length"
+                  :item-count="totalItems"
                   :page-sizes="[10, 20, 50, 100]"
                   show-size-picker
                   show-quick-jumper
-                  :prefix="paginationPrefix"
+                  @update:page="changePage"
                 />
+                <div class="pagination-info">
+                  Showing {{ (currentPage - 1) * pageSize + 1 }} to {{ Math.min(currentPage * pageSize, totalItems) }} of {{ totalItems }} entries
+                </div>
               </div>
             </NCard>
           </div>
         </NLayoutContent>
       </NLayout>
     </NLayout>
-
-    <!-- View Record Modal -->
-    <NModal
-      v-model:show="viewModalVisible"
-      preset="card"
-      title="Medical Record Details"
-      size="huge"
-      :auto-focus="false"
-    >
-      <div v-if="selectedRecord" class="record-details">
-        <NGrid :cols="2" :x-gap="24" :y-gap="16">
-          <NGi>
-            <NCard title="Patient Information">
-              <NDescriptions label-placement="left" :column="1">
-                <NDescriptionsItem label="Patient Name">
-                  {{ selectedRecord.patientName }}
-                </NDescriptionsItem>
-                <NDescriptionsItem label="Patient ID">
-                  {{ selectedRecord.patientId }}
-                </NDescriptionsItem>
-                <NDescriptionsItem label="Medical Record Number">
-                  {{ selectedRecord.medicalRecordNumber }}
-                </NDescriptionsItem>
-                <NDescriptionsItem label="Visit ID">
-                  {{ selectedRecord.visitId }}
-                </NDescriptionsItem>
-              </NDescriptions>
-            </NCard>
-          </NGi>
-
-          <NGi>
-            <NCard title="Record Information">
-              <NDescriptions label-placement="left" :column="1">
-                <NDescriptionsItem label="Record Type">
-                  <NTag :type="getRecordTypeTagType(selectedRecord.type)">
-                    {{ selectedRecord.type }}
-                  </NTag>
-                </NDescriptionsItem>
-                <NDescriptionsItem label="Device">
-                  {{ selectedRecord.device }}
-                </NDescriptionsItem>
-                <NDescriptionsItem label="Created Date">
-                  {{ formatDateTime(selectedRecord.createdAt) }}
-                </NDescriptionsItem>
-                <NDescriptionsItem label="Status">
-                  <NTag :type="getStatusTagType(selectedRecord.status)">
-                    {{ selectedRecord.status }}
-                  </NTag>
-                </NDescriptionsItem>
-              </NDescriptions>
-            </NCard>
-          </NGi>
-
-          <NGi :span="2">
-            <NCard title="Medical Data">
-              <div class="medical-data">
-                <div v-if="selectedRecord.vitalSigns">
-                  <NText strong>Vital Signs:</NText>
-                  <NSpace style="margin-top: 8px;">
-                    <NTag>HR: {{ selectedRecord.vitalSigns.heartRate }} BPM</NTag>
-                    <NTag>BP: {{ selectedRecord.vitalSigns.bloodPressure }}</NTag>
-                    <NTag>Temp: {{ selectedRecord.vitalSigns.temperature }}°C</NTag>
-                    <NTag>SpO2: {{ selectedRecord.vitalSigns.oxygenSaturation }}%</NTag>
-                  </NSpace>
-                </div>
-
-                <div v-if="selectedRecord.diagnosis" style="margin-top: 16px;">
-                  <NText strong>Diagnosis:</NText>
-                  <NText style="display: block; margin-top: 8px;">
-                    {{ selectedRecord.diagnosis }}
-                  </NText>
-                </div>
-
-                <div v-if="selectedRecord.notes" style="margin-top: 16px;">
-                  <NText strong>Notes:</NText>
-                  <NText style="display: block; margin-top: 8px;">
-                    {{ selectedRecord.notes }}
-                  </NText>
-                </div>
-
-                <div v-if="selectedRecord.medications?.length" style="margin-top: 16px;">
-                  <NText strong>Medications:</NText>
-                  <div style="margin-top: 8px;">
-                    <NTag v-for="med in selectedRecord.medications" :key="med" style="margin: 2px;">
-                      {{ med }}
-                    </NTag>
-                  </div>
-                </div>
-              </div>
-            </NCard>
-          </NGi>
-        </NGrid>
-
-        <div class="modal-actions">
-          <NSpace>
-            <NButton @click="viewModalVisible = false">Close</NButton>
-            <NButton type="primary" @click="editRecord(selectedRecord)">Edit Record</NButton>
-            <NButton @click="printRecord(selectedRecord)">Print</NButton>
-          </NSpace>
-        </div>
-      </div>
-    </NModal>
   </div>
 </template>
 
@@ -276,8 +194,6 @@ import {
   NLayout,
   NLayoutContent,
   NCard,
-  NGrid,
-  NGi,
   NInput,
   NSelect,
   NDatePicker,
@@ -288,10 +204,10 @@ import {
   NDataTable,
   NPagination,
   NTag,
-  NDivider,
-  NModal,
-  NDescriptions,
-  NDescriptionsItem,
+  NDropdown,
+  NSpin,
+  NInputGroup,
+  NAlert,
   useMessage,
   useDialog
 } from 'naive-ui'
@@ -301,34 +217,129 @@ import {
   Download,
   Eye,
   Edit,
-  Trash
+  Trash,
+  Heart,
+  Camera,
+  Droplet,
+  Activity,
+  Thermometer,
+  Wind
 } from '@vicons/tabler'
 import { useAuthStore } from '@/stores/auth'
 import NavigationSidebar from '@/components/layout/NavigationSidebar.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
-import type { MedicalRecord } from '@/types/medical'
+import httpClient from '@/services/httpClient'
+import { apiConfig, setGlobalToken, getGlobalToken, initializeWindowHelpers } from '@/config/apiConfig'
 
-// Types for the medical records table
-interface MedicalRecordTableData {
+// Types for the visit history table
+interface VisitHistoryData {
   id: string
+  visitType: string
   patientName: string
-  patientId: string
-  medicalRecordNumber: string
-  visitId: string
-  type: 'Monitoring' | 'Consultation' | 'Emergency' | 'Routine' | 'Diagnostic'
-  device: string
-  createdAt: string
-  status: 'Active' | 'Completed' | 'Pending' | 'Archived'
-  vitalSigns?: {
-    heartRate: number
-    bloodPressure: string
-    temperature: number
-    oxygenSaturation: number
+  patientAge?: string
+  patientGender?: string
+  patientId?: string
+  deviceCode: string
+  datetime: string
+  datetimeUnix?: string | number
+  healthData?: {
+    ECG?: any
+    Image?: any
+    Glucose?: any
+    PCG?: any
+    SpO2?: any
+    Lipids?: any
+    NIBP?: any
+    Temp?: any
+    CO2?: any
   }
-  diagnosis?: string
-  notes?: string
-  medications?: string[]
-  createdBy: string
+  emrAction?: string | null
+  emrResume?: string | null
+  deviceSerialNumber?: string
+  customerId?: string
+  timeReceived?: number
+  isEMR?: boolean | null
+  description?: string
+  icd10Type?: number | null
+  order?: string
+  missionCode?: string
+  pdfUrl?: string | null
+  pdfUrlEmr?: string | null
+  emrDoctorId?: string | null
+  emrGroupsId?: string | null
+  emrDocumentNumber?: string | null
+  userCreated?: string
+  dateCreated?: string
+  userUpdated?: string
+  dateUpdated?: string
+}
+
+interface DeviceOption {
+  label: string
+  value: string
+}
+
+// API Response Types
+interface DeviceData {
+  serial_number: string
+  preferred_name?: string
+  distributor_id?: any
+  customer_id: string
+  device_status: string
+}
+
+interface DevicesApiResponse {
+  data: DeviceData[]
+}
+
+interface CustomerWebhookData {
+  id: string
+  wh_visit_url?: string
+  wh_visitpdf_url?: string
+}
+
+interface CustomerApiResponse {
+  data: CustomerWebhookData
+}
+
+interface VisitHistoryItem {
+  visit_history_id: string
+  user_created?: string
+  date_created?: string
+  user_updated?: string
+  date_updated?: string
+  device_serial_number?: string
+  device_id: string
+  patient_name: string
+  patient_age?: string
+  patient_gender?: string
+  patient_id?: string
+  datetime_unix?: string | number
+  datetime: string
+  isEMR?: boolean | null
+  description?: string
+  icd10_type?: number | null
+  EMR_action?: string | null
+  health_data?: any
+  order?: string
+  mission_code?: string
+  pdfUrl?: string | null
+  serial_number?: string
+  pdfUrl_emr?: string | null
+  EMR_resume?: string | null
+  visit_type?: string
+  emr_doctor_id?: string | null
+  emr_groups_id?: string | null
+  emr_document_number?: string | null
+  customer_id?: string
+}
+
+interface VisitHistoryApiResponse {
+  data: VisitHistoryItem[]
+  meta: {
+    filter_count: number
+    total_count: number
+  }
 }
 
 const message = useMessage()
@@ -337,467 +348,634 @@ const authStore = useAuthStore()
 
 // Refs
 const navigationRef = ref()
-const loading = ref(false)
-const viewModalVisible = ref(false)
-const selectedRecord = ref<MedicalRecordTableData | null>(null)
+const loading = ref(true)
 const currentPage = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
+const totalItems = ref(0)
+const searchTerm = ref('')
+const dateFilter = ref(false)
+const devices = ref<DeviceData[]>([])
+const isWebhookResendJson = ref(false)
+const isWebhookResendPdf = ref(false)
+
+// Token management
+const tokenInput = ref('')
+const showTokenInput = ref(false)
+
+// Initialize token input safely
+try {
+  tokenInput.value = getGlobalToken() || ''
+} catch (error) {
+  console.warn('Could not initialize token input:', error)
+  tokenInput.value = ''
+}
 
 // Breadcrumbs
 const breadcrumbs = ref([
   { key: 'dashboard', label: 'Dashboard' },
-  { key: 'emr', label: 'Medical Records' }
+  { key: 'emr', label: 'Visit History' }
 ])
 
 // Filters
 const filters = ref({
-  patientName: '',
-  deviceType: null as string | null,
-  recordType: null as string | null,
-  status: null as string | null,
-  dateRange: null as [number, number] | null
+  deviceSerial: null as string | null,
+  dateStart: null as number | null,
+  dateFinish: null as number | null
 })
 
-// Filter options
-const deviceOptions = [
-  { label: 'ECG Monitor', value: 'ECG' },
-  { label: 'Blood Pressure Monitor', value: 'NIBP' },
-  { label: 'Pulse Oximeter', value: 'SpO2' },
-  { label: 'Thermometer', value: 'Temperature' },
-  { label: 'Multi-Parameter Monitor', value: 'Multi' },
-  { label: 'Ventilator', value: 'Ventilator' }
-]
+// Device options computed from available devices
+const deviceOptions = computed(() => {
+  return devices.value.map(device => ({
+    label: `${device.serial_number} - ${device.preferred_name || device.serial_number}`,
+    value: device.serial_number
+  }))
+})
 
-const recordTypeOptions = [
-  { label: 'Patient Monitoring', value: 'Monitoring' },
-  { label: 'Medical Consultation', value: 'Consultation' },
-  { label: 'Emergency Visit', value: 'Emergency' },
-  { label: 'Routine Checkup', value: 'Routine' },
-  { label: 'Diagnostic Test', value: 'Diagnostic' }
-]
+// Data storage
+const allRecords = ref<VisitHistoryData[]>([])
 
-const statusOptions = [
-  { label: 'Active', value: 'Active' },
-  { label: 'Completed', value: 'Completed' },
-  { label: 'Pending Review', value: 'Pending' },
-  { label: 'Archived', value: 'Archived' }
-]
+// Computed properties for pagination
+const paginatedData = computed(() => allRecords.value)
 
-// Mock data - would be replaced with real API calls
-const mockRecords: MedicalRecordTableData[] = [
-  {
-    id: 'EMR001',
-    patientName: 'John Smith',
-    patientId: 'PT001',
-    medicalRecordNumber: 'MRN-001',
-    visitId: 'VIS-001',
-    type: 'Monitoring',
-    device: 'ECG Monitor',
-    createdAt: '2024-01-15T10:30:00Z',
-    status: 'Completed',
-    vitalSigns: {
-      heartRate: 75,
-      bloodPressure: '120/80',
-      temperature: 36.8,
-      oxygenSaturation: 98
+// User role checks
+const isAdmin = computed(() => {
+  const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+  return userData?.roles?.some((role: any) => role.role === 'Administrator') || false
+})
+
+const isDoctor = computed(() => {
+  const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+  return userData?.currentRole?.some((role: any) => role.role === 'Doctor') || false
+})
+
+const isFaskes = computed(() => {
+  const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+  return userData?.currentRole?.some((role: any) => role.role === 'Faskes') || false
+})
+
+const isViewer = computed(() => {
+  const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+  return userData?.roles?.some((role: any) => role.role === 'Viewer') || false
+})
+
+// Table columns
+const columns = computed(() => {
+  const baseColumns = [
+    {
+      title: 'Visit Type',
+      key: 'visitType',
+      width: 100,
+      render: (row: VisitHistoryData) => {
+        return h('div', { class: 'visit-type-icon' }, [
+          renderVisitTypeIcon(row)
+        ])
+      }
     },
-    diagnosis: 'Normal cardiac monitoring',
-    notes: 'Patient stable, no abnormal readings detected during 2-hour monitoring session.',
-    medications: ['Aspirin 81mg', 'Metformin 500mg'],
-    createdBy: 'Dr. Sarah Johnson'
-  },
-  {
-    id: 'EMR002',
-    patientName: 'Jane Doe',
-    patientId: 'PT002',
-    medicalRecordNumber: 'MRN-002',
-    visitId: 'VIS-002',
-    type: 'Emergency',
-    device: 'Multi-Parameter Monitor',
-    createdAt: '2024-01-14T15:45:00Z',
-    status: 'Active',
-    vitalSigns: {
-      heartRate: 95,
-      bloodPressure: '140/90',
-      temperature: 37.2,
-      oxygenSaturation: 96
+    {
+      title: 'Patient Name',
+      key: 'patientName',
+      width: 150,
+      ellipsis: {
+        tooltip: true
+      }
     },
-    diagnosis: 'Hypertensive crisis',
-    notes: 'Patient presented with severe hypertension. BP management initiated.',
-    medications: ['Lisinopril 10mg', 'Hydrochlorothiazide 25mg'],
-    createdBy: 'Dr. Michael Chen'
-  },
-  {
-    id: 'EMR003',
-    patientName: 'Bob Wilson',
-    patientId: 'PT003',
-    medicalRecordNumber: 'MRN-003',
-    visitId: 'VIS-003',
-    type: 'Routine',
-    device: 'Blood Pressure Monitor',
-    createdAt: '2024-01-13T09:15:00Z',
-    status: 'Completed',
-    vitalSigns: {
-      heartRate: 68,
-      bloodPressure: '118/76',
-      temperature: 36.5,
-      oxygenSaturation: 99
+    {
+      title: 'Device Code',
+      key: 'deviceCode',
+      width: 120,
+      ellipsis: {
+        tooltip: true
+      }
     },
-    diagnosis: 'Routine health checkup',
-    notes: 'Annual physical exam completed. All vitals within normal range.',
-    medications: ['Multivitamin'],
-    createdBy: 'Dr. Emily Davis'
-  },
-  {
-    id: 'EMR004',
-    patientName: 'Alice Brown',
-    patientId: 'PT004',
-    medicalRecordNumber: 'MRN-004',
-    visitId: 'VIS-004',
-    type: 'Diagnostic',
-    device: 'ECG Monitor',
-    createdAt: '2024-01-12T14:20:00Z',
-    status: 'Pending',
-    vitalSigns: {
-      heartRate: 82,
-      bloodPressure: '125/82',
-      temperature: 36.9,
-      oxygenSaturation: 97
-    },
-    diagnosis: 'Cardiac arrhythmia investigation',
-    notes: 'ECG shows irregular rhythm. Further cardiology consultation recommended.',
-    medications: ['Beta-blocker 50mg'],
-    createdBy: 'Dr. Robert Kim'
-  },
-  {
-    id: 'EMR005',
-    patientName: 'Charlie Green',
-    patientId: 'PT005',
-    medicalRecordNumber: 'MRN-005',
-    visitId: 'VIS-005',
-    type: 'Consultation',
-    device: 'Thermometer',
-    createdAt: '2024-01-11T11:00:00Z',
-    status: 'Completed',
-    vitalSigns: {
-      heartRate: 70,
-      bloodPressure: '115/75',
-      temperature: 38.1,
-      oxygenSaturation: 98
-    },
-    diagnosis: 'Fever of unknown origin',
-    notes: 'Patient presents with persistent fever. Blood work ordered for further evaluation.',
-    medications: ['Acetaminophen 500mg', 'Ibuprofen 400mg'],
-    createdBy: 'Dr. Lisa Wang'
-  }
-]
+    {
+      title: 'Time',
+      key: 'datetime',
+      width: 150,
+      render: (row: VisitHistoryData) => {
+        return formatDateTime(row.datetime)
+      }
+    }
+  ]
 
-// Add more mock data for demonstration
-for (let i = 6; i <= 50; i++) {
-  const types = ['Monitoring', 'Consultation', 'Emergency', 'Routine', 'Diagnostic'] as const
-  const devices = ['ECG Monitor', 'Blood Pressure Monitor', 'Pulse Oximeter', 'Thermometer', 'Multi-Parameter Monitor']
-  const statuses = ['Active', 'Completed', 'Pending', 'Archived'] as const
-
-  mockRecords.push({
-    id: `EMR${String(i).padStart(3, '0')}`,
-    patientName: `Patient ${i}`,
-    patientId: `PT${String(i).padStart(3, '0')}`,
-    medicalRecordNumber: `MRN-${String(i).padStart(3, '0')}`,
-    visitId: `VIS-${String(i).padStart(3, '0')}`,
-    type: types[i % types.length],
-    device: devices[i % devices.length],
-    createdAt: new Date(Date.now() - (i * 24 * 60 * 60 * 1000)).toISOString(),
-    status: statuses[i % statuses.length],
-    vitalSigns: {
-      heartRate: 60 + Math.floor(Math.random() * 40),
-      bloodPressure: `${110 + Math.floor(Math.random() * 40)}/${70 + Math.floor(Math.random() * 20)}`,
-      temperature: 36 + Math.random() * 2,
-      oxygenSaturation: 95 + Math.floor(Math.random() * 5)
-    },
-    diagnosis: `Sample diagnosis for patient ${i}`,
-    notes: `Clinical notes for patient ${i}`,
-    medications: [`Medication A`, `Medication B`],
-    createdBy: `Dr. ${i % 2 === 0 ? 'Smith' : 'Johnson'}`
-  })
-}
-
-const allRecords = ref(mockRecords)
-
-// Computed properties for filtering and pagination
-const filteredData = computed(() => {
-  let filtered = allRecords.value
-
-  // Filter by patient name
-  if (filters.value.patientName) {
-    const searchTerm = filters.value.patientName.toLowerCase()
-    filtered = filtered.filter(record =>
-      record.patientName.toLowerCase().includes(searchTerm) ||
-      record.patientId.toLowerCase().includes(searchTerm) ||
-      record.medicalRecordNumber.toLowerCase().includes(searchTerm)
-    )
-  }
-
-  // Filter by device type
-  if (filters.value.deviceType) {
-    filtered = filtered.filter(record =>
-      record.device.includes(filters.value.deviceType!)
-    )
-  }
-
-  // Filter by record type
-  if (filters.value.recordType) {
-    filtered = filtered.filter(record => record.type === filters.value.recordType)
-  }
-
-  // Filter by status
-  if (filters.value.status) {
-    filtered = filtered.filter(record => record.status === filters.value.status)
-  }
-
-  // Filter by date range
-  if (filters.value.dateRange) {
-    const [startDate, endDate] = filters.value.dateRange
-    filtered = filtered.filter(record => {
-      const recordDate = new Date(record.createdAt).getTime()
-      return recordDate >= startDate && recordDate <= endDate
+  // Add actions column based on user permissions
+  if (isDoctor.value ||
+      (isFaskes.value && (isWebhookResendJson.value || isWebhookResendPdf.value)) ||
+      (isAdmin.value && (isWebhookResendJson.value || isWebhookResendPdf.value))) {
+    baseColumns.push({
+      title: 'Actions',
+      key: 'actions',
+      width: 150,
+      render: (row: VisitHistoryData) => {
+        return h(NDropdown, {
+          options: getActionOptions(row),
+          onSelect: (key: string) => handleAction(key, row)
+        }, {
+          default: () => h(NButton, { text: true }, {
+            default: () => h(NIcon, {}, { default: () => h(Edit) })
+          })
+        })
+      }
     })
   }
 
-  return filtered
+  return baseColumns
 })
-
-const paginatedData = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return filteredData.value.slice(start, end)
-})
-
-const paginationPrefix = ({ itemCount }: { itemCount: number }) => {
-  return `Total ${itemCount} records`
-}
-
-// Table columns
-const columns = [
-  {
-    title: 'Record ID',
-    key: 'id',
-    width: 100,
-    ellipsis: {
-      tooltip: true
-    }
-  },
-  {
-    title: 'Patient Name',
-    key: 'patientName',
-    width: 150,
-    ellipsis: {
-      tooltip: true
-    }
-  },
-  {
-    title: 'Patient ID',
-    key: 'patientId',
-    width: 100
-  },
-  {
-    title: 'Record Type',
-    key: 'type',
-    width: 120,
-    render: (row: MedicalRecordTableData) => {
-      return h(NTag, {
-        type: getRecordTypeTagType(row.type)
-      }, { default: () => row.type })
-    }
-  },
-  {
-    title: 'Device',
-    key: 'device',
-    width: 150,
-    ellipsis: {
-      tooltip: true
-    }
-  },
-  {
-    title: 'Created Date',
-    key: 'createdAt',
-    width: 120,
-    render: (row: MedicalRecordTableData) => {
-      return formatDate(row.createdAt)
-    }
-  },
-  {
-    title: 'Status',
-    key: 'status',
-    width: 100,
-    render: (row: MedicalRecordTableData) => {
-      return h(NTag, {
-        type: getStatusTagType(row.status)
-      }, { default: () => row.status })
-    }
-  },
-  {
-    title: 'Created By',
-    key: 'createdBy',
-    width: 120,
-    ellipsis: {
-      tooltip: true
-    }
-  },
-  {
-    title: 'Actions',
-    key: 'actions',
-    width: 150,
-    render: (row: MedicalRecordTableData) => {
-      return h(NSpace, {}, {
-        default: () => [
-          h(NButton, {
-            size: 'small',
-            onClick: () => viewRecord(row)
-          }, { default: () => h(NIcon, {}, { default: () => h(Eye) }) }),
-          h(NButton, {
-            size: 'small',
-            type: 'primary',
-            onClick: () => editRecord(row)
-          }, { default: () => h(NIcon, {}, { default: () => h(Edit) }) }),
-          h(NButton, {
-            size: 'small',
-            type: 'error',
-            onClick: () => deleteRecord(row)
-          }, { default: () => h(NIcon, {}, { default: () => h(Trash) }) })
-        ]
-      })
-    }
-  }
-]
 
 // Methods
+// Token management methods
+const saveToken = async () => {
+  if (tokenInput.value.trim()) {
+    try {
+      setGlobalToken(tokenInput.value.trim())
+      message.success('API token saved successfully')
+
+      // Reload devices after token is saved
+      loading.value = true
+      await fetchDevices()
+
+      // Also try to load webhook config
+      await getCustomerWebhook()
+
+      loading.value = false
+    } catch (error) {
+      console.error('Error saving token:', error)
+      message.error('Failed to save token')
+      loading.value = false
+    }
+  } else {
+    message.error('Please enter a valid token')
+  }
+}
+
+const clearToken = () => {
+  try {
+    tokenInput.value = ''
+    setGlobalToken('')
+    message.info('API token cleared')
+
+    // Clear devices when token is cleared
+    devices.value = []
+    allRecords.value = []
+    totalItems.value = 0
+  } catch (error) {
+    console.error('Error clearing token:', error)
+    message.error('Failed to clear token')
+  }
+}
+
+const refreshData = async () => {
+  if (!tokenInput.value) {
+    message.warning('Please set an API token first')
+    return
+  }
+
+  try {
+    loading.value = true
+    message.info('Refreshing data...')
+
+    // Set the token first before fetching data
+    setGlobalToken(tokenInput.value)
+
+    // Fetch devices and webhooks
+    await fetchDevices()
+
+    // Reset pagination and fetch visit history data
+    currentPage.value = 1
+    await fetchItems(dateFilter.value)
+
+    message.success('Data refreshed successfully')
+  } catch (error) {
+    console.error('Error refreshing data:', error)
+    message.error('Failed to refresh data')
+  } finally {
+    loading.value = false
+  }
+}
+
 const handleClientChange = (clientId: string) => {
   console.log('Client changed to:', clientId)
 }
 
-const handleSearch = () => {
-  currentPage.value = 1
+const onDeviceSelect = (value: string | null) => {
+  filters.value.deviceSerial = value
 }
 
-const handleDeviceFilter = () => {
-  currentPage.value = 1
+const changeDate = (date: number | null, field: 'dateStart' | 'dateFinish') => {
+  if (!date) {
+    filters.value[field] = null
+    return
+  }
+  filters.value[field] = date
 }
 
-const handleDateRangeFilter = () => {
+const searchByDate = async () => {
+  loading.value = true
+  dateFilter.value = true
   currentPage.value = 1
+  await fetchItems(true)
 }
 
-const handleRecordTypeFilter = () => {
-  currentPage.value = 1
-}
-
-const handleStatusFilter = () => {
-  currentPage.value = 1
-}
-
-const clearFilters = () => {
+const resetSearch = async () => {
+  loading.value = true
   filters.value = {
-    patientName: '',
-    deviceType: null,
-    recordType: null,
-    status: null,
-    dateRange: null
+    deviceSerial: null,
+    dateStart: null,
+    dateFinish: null
   }
+  searchTerm.value = ''
+  dateFilter.value = false
   currentPage.value = 1
+  allRecords.value = []
+  totalItems.value = 0
+  loading.value = false
 }
 
-const applyFilters = () => {
+const searchByFilter = async () => {
+  loading.value = true
   currentPage.value = 1
-  message.success('Filters applied')
+  await fetchItems(dateFilter.value)
 }
 
-const getDeviceLabel = (value: string | null) => {
-  if (!value) return ''
-  const option = deviceOptions.find(opt => opt.value === value)
-  return option?.label || value
+const clearFilter = () => {
+  searchTerm.value = ''
+  fetchItems(dateFilter.value)
 }
 
-const getRecordTypeLabel = (value: string | null) => {
-  if (!value) return ''
-  const option = recordTypeOptions.find(opt => opt.value === value)
-  return option?.label || value
+const changePage = async (page: number) => {
+  currentPage.value = page
+  await fetchItems(dateFilter.value)
 }
 
-const formatDateRange = (dateRange: [number, number] | null) => {
-  if (!dateRange) return ''
-  const [start, end] = dateRange
-  const startDate = new Date(start).toLocaleDateString()
-  const endDate = new Date(end).toLocaleDateString()
-  return `${startDate} - ${endDate}`
-}
-
-const formatDate = (dateString: string) => {
-  return new Date(dateString).toLocaleDateString()
-}
-
-const formatDateTime = (dateString: string) => {
-  return new Date(dateString).toLocaleString()
-}
-
-const getRecordTypeTagType = (type: string) => {
-  switch (type) {
-    case 'Emergency': return 'error'
-    case 'Monitoring': return 'info'
-    case 'Consultation': return 'success'
-    case 'Diagnostic': return 'warning'
-    default: return 'default'
-  }
-}
-
-const getStatusTagType = (status: string) => {
-  switch (status) {
-    case 'Active': return 'success'
-    case 'Completed': return 'info'
-    case 'Pending': return 'warning'
-    case 'Archived': return 'default'
-    default: return 'default'
-  }
-}
-
-const viewRecord = (record: MedicalRecordTableData) => {
-  selectedRecord.value = record
-  viewModalVisible.value = true
-}
-
-const editRecord = (record: MedicalRecordTableData) => {
-  message.info(`Edit record functionality for ${record.id} coming soon`)
-}
-
-const deleteRecord = (record: MedicalRecordTableData) => {
-  dialog.warning({
-    title: 'Delete Record',
-    content: `Are you sure you want to delete medical record ${record.id}? This action cannot be undone.`,
-    positiveText: 'Delete',
-    negativeText: 'Cancel',
-    onPositiveClick: () => {
-      const index = allRecords.value.findIndex(r => r.id === record.id)
-      if (index !== -1) {
-        allRecords.value.splice(index, 1)
-        message.success(`Record ${record.id} deleted successfully`)
-      }
-    }
+const formatDateTime = (dateTimeString: string) => {
+  if (!dateTimeString) return ''
+  const date = new Date(dateTimeString)
+  return date.toLocaleString('id-ID', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
   })
 }
 
-const addNewRecord = () => {
-  message.info('Add new record functionality coming soon')
+const renderVisitTypeIcon = (row: VisitHistoryData) => {
+  const healthData = row.healthData
+  if (!healthData) return h(Activity)
+
+  if (healthData.Image) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Camera) })
+  } else if (healthData.Lipids) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Droplet) })
+  } else if (healthData.SpO2 && !healthData.ECG) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Activity) })
+  } else if (healthData.NIBP) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Activity) })
+  } else if (healthData.CO2) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Wind) })
+  } else if (healthData.Temp) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Thermometer) })
+  } else if (healthData.Glucose) {
+    return h(NIcon, { color: '#7c3aed' }, { default: () => h(Activity) })
+  } else if (healthData.ECG) {
+    return h(NIcon, {
+      color: '#7c3aed',
+      style: row.emrResume && row.emrAction ? 'fill: currentColor' : 'fill: none'
+    }, { default: () => h(Heart) })
+  }
+
+  return h(NIcon, { color: '#7c3aed' }, { default: () => h(Activity) })
 }
 
-const exportRecords = () => {
-  message.info('Export records functionality coming soon')
+const getActionOptions = (row: VisitHistoryData) => {
+  const options = []
+
+  if (isDoctor.value || isFaskes.value) {
+    options.push({
+      key: 'download-pdf',
+      label: 'Download PDF',
+      icon: () => h(Download)
+    })
+  }
+
+  if ((isAdmin.value || isFaskes.value) && isWebhookResendJson.value) {
+    options.push({
+      key: 'resend-visit',
+      label: 'Resend Visit',
+      icon: () => h(Plus)
+    })
+  }
+
+  if ((isAdmin.value || isFaskes.value) && isWebhookResendPdf.value) {
+    options.push({
+      key: 'resend-pdf',
+      label: 'Resend PDF',
+      icon: () => h(Plus)
+    })
+  }
+
+  return options
 }
 
-const printRecord = (record: MedicalRecordTableData) => {
-  message.info(`Print record functionality for ${record.id} coming soon`)
+const handleAction = (key: string, row: VisitHistoryData) => {
+  switch (key) {
+    case 'download-pdf':
+      downloadPdf(row)
+      break
+    case 'resend-visit':
+      handleResendVisit(row.id)
+      break
+    case 'resend-pdf':
+      handleResendVisitPdf(row.id)
+      break
+  }
 }
 
-onMounted(() => {
-  // Auto-load records would happen here in real implementation
+const downloadPdf = async (item: VisitHistoryData) => {
+  try {
+    const token = localStorage.getItem('accessToken')
+    if (!token) {
+      message.error('Failed to get JWT token')
+      return
+    }
+
+    const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+    const api = apiConfig.backendAPI
+
+    const reqBody = {
+      data: {},
+      visitId: item.id,
+      customGain: null,
+      customSpeed: null,
+      userId: userData.id,
+      distributor_name: userData.distributor_name,
+      distributor_id: userData.distributor_id
+    }
+
+    const response = await httpClient.post<Blob>(
+      `${api}/api/internal/generate-pdf/download`,
+      reqBody,
+      { responseType: 'blob' }
+    )
+
+    if (response.data) {
+      const url = window.URL.createObjectURL(response.data as Blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.setAttribute('download', `visit_${item.id}.pdf`)
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    } else {
+      message.error('Failed to download PDF')
+    }
+  } catch (error) {
+    console.error('Error getting PDF:', error)
+    message.error('Failed to download PDF')
+  }
+}
+
+const handleResendVisit = async (itemId: string) => {
+  try {
+    const api = apiConfig.backendAPI
+
+    await httpClient.post(
+      `${api}/api/webhook-sender/visit`,
+      { visitId: itemId }
+    )
+    message.success('Resend Visit Successfully')
+  } catch (error) {
+    console.error('Error Resend Visit:', error)
+    message.error('Failed to Resend Visit')
+  }
+}
+
+const handleResendVisitPdf = async (itemId: string) => {
+  try {
+    const api = apiConfig.backendAPI
+
+    await httpClient.post(
+      `${api}/api/webhook-sender/visit-pdf`,
+      { visitId: itemId }
+    )
+    message.success('Resend Visit PDF Successfully')
+  } catch (error) {
+    console.error('Error Resend Visit PDF:', error)
+    message.error('Failed to Resend Visit PDF')
+  }
+}
+
+const fetchDevices = async () => {
+  try {
+    const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+    const custId = userData.data?.last_selected_customer || 1
+
+    console.log('🔍 Fetching devices with:', { userData, custId })
+
+    if (!custId) {
+      console.warn('⚠️ No customer ID found in userData, using default for testing')
+      // For testing purposes, use a default customer ID or try without filter
+      const api = apiConfig.rootAPI
+
+      // Try to fetch all devices without customer filter for testing
+      const url = `${api}/items/mt_devices?fields=*,distributor_id.*&sort=preferred_name&filter[device_status][_eq]=device_active&limit=50`
+
+      console.log('🌐 API call URL:', url)
+      const response = await httpClient.get<DevicesApiResponse>(url)
+      console.log('📥 Devices response:', response)
+
+      devices.value = (response.data as DevicesApiResponse).data || []
+      console.log('🔧 Devices loaded:', devices.value)
+      return
+    }
+
+    const api = apiConfig.rootAPI
+    const hostname = window.location.origin
+
+    let url = ''
+
+    if (isAdmin.value) {
+      url = `${api}/items/mt_devices?fields=*,distributor_id.*&filter[customer_id][_in]=${custId}&sort=preferred_name&filter[device_status][_eq]=device_active`
+    } else {
+      if (userData.isViewAll === true) {
+        url = `${api}/items/mt_devices?fields=*,distributor_id.*&filter[customer_id][_in]=${custId}&sort=preferred_name&filter[device_status][_eq]=device_active`
+      } else {
+        url = `${api}/items/mt_devices?fields=*,distributor_id.*&filter[customer_id][_in]=${custId}&sort=preferred_name&filter[device_status][_eq]=device_active&filter[distributor_id][url][_eq]=${hostname}`
+      }
+    }
+
+    console.log('🌐 API call URL (with customer):', url)
+    const response = await httpClient.get<DeviceData[]>(url)
+    console.log('📥 Devices response (with customer):', response)
+
+    devices.value = response.data || []
+    console.log('🔧 Devices loaded (with customer):', devices.value.length, 'devices')
+    await getCustomerWebhook()
+  } catch (error) {
+    console.error('❌ Error fetching devices:', error)
+
+    // Show more detailed error information
+    if (error instanceof Error) {
+      message.error(`Failed to fetch devices: ${error.message}`)
+    } else {
+      message.error('Failed to fetch devices: Unknown error')
+    }
+
+    // Set empty array to clear any old data
+    devices.value = []
+  }
+}
+
+const getCustomerWebhook = async () => {
+  try {
+    const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+    const custId = userData.data?.last_selected_customer
+    const api = apiConfig.rootAPI
+
+    const response = await httpClient.get<CustomerApiResponse>(`${api}/items/mt_customers/${custId}`, {
+      fields: 'id,wh_visit_url,wh_visitpdf_url'
+    })
+
+    const { wh_visit_url, wh_visitpdf_url } = (response.data as CustomerApiResponse).data
+
+    isWebhookResendJson.value = !!wh_visit_url
+    isWebhookResendPdf.value = !!wh_visitpdf_url
+  } catch (error) {
+    console.error('Error fetching webhook config:', error)
+  }
+}
+
+const fetchItems = async (dateFilterEnabled = false) => {
+  loading.value = true
+  try {
+    const api = apiConfig.rootAPI
+
+    const params: any = {
+      sort: '-date_created',
+      limit: pageSize.value,
+      page: currentPage.value,
+      meta: 'filter_count,total_count',
+      filter: {
+        _and: [
+          { _or: [{ isEMR: { _null: true } }, { isEMR: { _eq: false } }] },
+          { visit_type: { _in: ['ECG', 'Image', 'Glucose', 'PCG', 'SpO2', 'Lipids', 'NIBP', 'Temp', 'CO2'] } }
+        ]
+      }
+    }
+
+    // Apply device filter
+    if (filters.value.deviceSerial) {
+      params.filter._and.push({ serial_number: { _in: filters.value.deviceSerial } })
+    } else if (devices.value.length > 0) {
+      const serialNumbers = devices.value.map(device => device.serial_number).join(',')
+      params.filter._and.push({ serial_number: { _in: serialNumbers } })
+    }
+
+    // Apply date filter
+    if (dateFilterEnabled && filters.value.dateStart && filters.value.dateFinish) {
+      const endDate = new Date(filters.value.dateFinish + 24 * 60 * 60 * 1000) // Add 1 day
+      params.filter._and.push({
+        datetime: {
+          _between: [
+            new Date(filters.value.dateStart).toISOString().split('T')[0],
+            endDate.toISOString().split('T')[0]
+          ]
+        }
+      })
+    }
+
+    // Apply patient name filter
+    if (searchTerm.value) {
+      params.filter.patient_name = { _contains: searchTerm.value }
+    }
+
+    const response = await httpClient.get<VisitHistoryItem[]>(`${api}/items/visit_history`, params)
+
+    console.log('📥 Visit history response:', response)
+
+    // Access response.data directly since httpClient already unwraps the data
+    const items = response.data || []
+    allRecords.value = items.map((item: VisitHistoryItem) => ({
+      id: item.visit_history_id,
+      visitType: item.visit_type || '',
+      patientName: item.patient_name,
+      patientAge: item.patient_age,
+      patientGender: item.patient_gender,
+      patientId: item.patient_id,
+      deviceCode: item.device_id,
+      datetime: item.datetime,
+      datetimeUnix: item.datetime_unix,
+      healthData: item.health_data,
+      emrAction: item.EMR_action,
+      emrResume: item.EMR_resume,
+      deviceSerialNumber: item.device_serial_number || item.serial_number,
+      customerId: item.customer_id,
+      timeReceived: typeof item.datetime_unix === 'string' ? parseInt(item.datetime_unix) : item.datetime_unix,
+      isEMR: item.isEMR,
+      description: item.description,
+      icd10Type: item.icd10_type,
+      order: item.order,
+      missionCode: item.mission_code,
+      pdfUrl: item.pdfUrl,
+      pdfUrlEmr: item.pdfUrl_emr,
+      emrDoctorId: item.emr_doctor_id,
+      emrGroupsId: item.emr_groups_id,
+      emrDocumentNumber: item.emr_document_number,
+      userCreated: item.user_created,
+      dateCreated: item.date_created,
+      userUpdated: item.user_updated,
+      dateUpdated: item.date_updated
+    }))
+
+    // Get meta from response
+    const meta = (response as any).meta
+    totalItems.value = meta?.filter_count || meta?.total_count || 0
+    console.log('📊 Total items:', totalItems.value, 'Records loaded:', allRecords.value.length)
+  } catch (error) {
+    console.error('Error fetching items:', error)
+    message.error('Failed to fetch visit history')
+    allRecords.value = []
+    totalItems.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(async () => {
+  // Initialize window helpers for token management
+  initializeWindowHelpers()
+
+  // Set up mock user data for testing if none exists
+  const existingUserData = localStorage.getItem('userData')
+  if (!existingUserData) {
+    const mockUserData = {
+      id: 'test-user-123',
+      name: 'Test User',
+      email: 'test@example.com',
+      roles: [{ role: 'Administrator' }],
+      currentRole: [{ role: 'Doctor' }],
+      data: {
+        // last_selected_customer: 'test-customer-123'
+        last_selected_customer: 1
+        
+      },
+      isViewAll: true,
+      distributor_name: 'Test Distributor',
+      distributor_id: 'test-dist-123'
+    }
+    localStorage.setItem('userData', JSON.stringify(mockUserData))
+    console.log('🧪 Mock user data created for testing')
+  }
+
+  if (isAdmin.value || isDoctor.value || isFaskes.value || isViewer.value) {
+    await fetchDevices()
+    allRecords.value = []
+    totalItems.value = 0
+    loading.value = false
+  } else {
+    await fetchDevices()
+  }
 })
 </script>
 
@@ -831,16 +1009,27 @@ onMounted(() => {
   margin-bottom: 24px;
 }
 
+.page-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.token-card {
+  margin-bottom: 24px;
+  border: 2px solid #f0ad4e;
+}
+
+.token-input-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .page-title h2 {
   margin: 0 0 8px 0;
   font-size: 28px;
   font-weight: 600;
   color: #1a1a1a;
-}
-
-.page-actions {
-  display: flex;
-  gap: 12px;
 }
 
 .filters-card {
@@ -864,13 +1053,6 @@ onMounted(() => {
   justify-content: flex-end;
 }
 
-.results-summary {
-  margin: 16px 0;
-  padding: 12px;
-  background: #f8f9fa;
-  border-radius: 6px;
-}
-
 .data-table-card {
   flex: 1;
   display: flex;
@@ -889,23 +1071,37 @@ onMounted(() => {
   border-top: 1px solid #f0f0f0;
   display: flex;
   justify-content: center;
+  flex-direction: column;
+  align-items: center;
 }
 
-.record-details {
-  max-height: 70vh;
-  overflow-y: auto;
+.loading-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 48px;
 }
 
-.medical-data {
-  line-height: 1.6;
-}
-
-.modal-actions {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid #f0f0f0;
+.search-container {
   display: flex;
   justify-content: flex-end;
+  margin-bottom: 16px;
+}
+
+.visit-type-icon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.search-card {
+  margin-bottom: 16px;
+}
+
+.pagination-info {
+  margin-top: 16px;
+  text-align: center;
+  color: #666;
 }
 
 @media (max-width: 1200px) {
@@ -921,17 +1117,8 @@ onMounted(() => {
     align-items: stretch;
   }
 
-  .page-actions {
-    width: 100%;
-    justify-content: stretch;
-  }
-
   .filters-grid {
     grid-template-columns: 1fr;
-  }
-
-  .results-summary :deep(.n-space) {
-    flex-wrap: wrap;
   }
 }
 </style>

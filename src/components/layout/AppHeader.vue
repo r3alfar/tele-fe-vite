@@ -11,13 +11,14 @@
 
       <div class="header-right">
         <NSpace>
-          <!-- Client Selector for Admin Users -->
+          <!-- Customer/Faskes Selector - Shows when user has multiple customers -->
           <NSelect
-            v-if="authStore.hasMultiClientAccess"
+            v-if="clientOptions.length > 0"
             v-model:value="selectedClient"
             :options="clientOptions"
-            style="width: 200px;"
-            placeholder="Select Client"
+            style="min-width: 220px;"
+            placeholder="Select Faskes"
+            :consistent-menu-width="false"
           />
 
           <!-- Notifications -->
@@ -38,7 +39,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import {
   NLayoutHeader,
   NBreadcrumb,
@@ -48,7 +49,8 @@ import {
   NBadge,
   NButton,
   NIcon,
-  useMessage
+  useMessage,
+  useDialog
 } from 'naive-ui'
 import { Bell } from '@vicons/tabler'
 import { useAuthStore } from '@/stores/auth'
@@ -72,9 +74,20 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const message = useMessage()
+const dialog = useDialog()
 const authStore = useAuthStore()
 
-const selectedClient = ref(authStore.accessibleClients[0]?.id || null)
+// Get current customer from localStorage
+const getCurrentCustomer = () => {
+  try {
+    const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+    return userData.data?.last_selected_customer || userData.currentCustomer || null
+  } catch {
+    return null
+  }
+}
+
+const selectedClient = ref<string | null>(getCurrentCustomer())
 
 const clientOptions = computed(() =>
   authStore.accessibleClients.map(client => ({
@@ -87,15 +100,49 @@ const handleNotificationClick = () => {
   message.info('Notification panel coming soon')
 }
 
-// Emit client change for parent component to handle
-const emit = defineEmits<{
-  clientChange: [clientId: string]
-}>()
+// Handle customer change
+const handleCustomerChange = async (customerId: string | null) => {
+  if (!customerId || customerId === getCurrentCustomer()) {
+    return
+  }
 
-// Watch for client changes and emit
-watch(() => selectedClient.value, (newValue) => {
+  dialog.warning({
+    title: 'Switch Customer',
+    content: 'Switching customer will reload the page. Are you sure?',
+    positiveText: 'Yes, Switch',
+    negativeText: 'Cancel',
+    onPositiveClick: async () => {
+      const result = await authStore.changeCustomer(customerId)
+      if (result.success) {
+        message.success('Customer switched successfully')
+        // Reload to refresh all data
+        setTimeout(() => {
+          window.location.reload()
+        }, 500)
+      } else {
+        message.error(result.error || 'Failed to switch customer')
+        // Revert selection
+        selectedClient.value = getCurrentCustomer()
+      }
+    },
+    onNegativeClick: () => {
+      // Revert selection
+      selectedClient.value = getCurrentCustomer()
+    }
+  })
+}
+
+// Load customers on mount
+onMounted(async () => {
+  await authStore.fetchCustomers()
+  // Set selected client from current customer
+  selectedClient.value = getCurrentCustomer()
+})
+
+// Watch for client changes
+watch(selectedClient, (newValue) => {
   if (newValue) {
-    emit('clientChange', newValue)
+    handleCustomerChange(newValue)
   }
 })
 </script>

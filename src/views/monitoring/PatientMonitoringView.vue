@@ -12,6 +12,55 @@
 
         <NLayoutContent content-style="padding: 24px;">
           <div class="monitoring-content">
+            <!-- Device Selection Header -->
+            <NCard class="device-selection-card">
+              <div class="device-selection-header">
+                <div class="device-info">
+                  <NIcon size="24" color="#1890ff">
+                    <Settings />
+                  </NIcon>
+                  <div class="device-details">
+                    <h4>Medical Device Connection</h4>
+                    <div class="device-meta">
+                      <NTag v-if="selectedDeviceId" type="info" size="small">
+                        Device: {{ selectedDeviceId }}
+                      </NTag>
+                      <NTag
+                        :type="isConnected ? 'success' : 'error'"
+                        size="small"
+                      >
+                        {{ isConnected ? 'Connected' : 'Disconnected' }}
+                      </NTag>
+                      <NTag v-if="isTcpConnection" type="warning" size="small">
+                        TCP Device
+                      </NTag>
+                    </div>
+                  </div>
+                </div>
+                <div class="device-actions">
+                  <NSelect
+                    v-model:value="selectedDeviceId"
+                    :options="deviceOptions"
+                    placeholder="Select Medical Device"
+                    style="width: 250px;"
+                    @update:value="handleDeviceChange"
+                    :loading="deviceOptions.length === 0"
+                  />
+                  <NButton
+                    :type="monitoringStatus === 'active' ? 'error' : 'primary'"
+                    @click="startMonitoring"
+                    :disabled="!selectedDeviceId"
+                    :loading="connectionStatus === 'connecting'"
+                  >
+                    {{ monitoringStatus === 'active' ? 'Stop Monitoring' : 'Start Monitoring' }}
+                  </NButton>
+                </div>
+              </div>
+              <div v-if="error" class="error-message">
+                <NText type="error">{{ error }}</NText>
+              </div>
+            </NCard>
+
             <!-- Patient Selection Header -->
             <NCard class="patient-header-card">
               <div class="patient-header">
@@ -147,36 +196,87 @@
               </NGi>
 
               <!-- ECG Monitor -->
-              <NGi :span="8">
+              <NGi :span="12">
                 <NCard title="ECG Monitor" class="ecg-card">
+                  <template #header-extra>
+                    <NSpace>
+                      <NTag :type="isConnected ? 'success' : 'default'">
+                        {{ isConnected ? `${ecgData.length} Leads Active` : 'No Signal' }}
+                      </NTag>
+                      <NButton
+                        v-if="isConnected && isTcpConnection"
+                        @click="startNIBP"
+                        size="small"
+                        type="primary"
+                      >
+                        Start NIBP
+                      </NButton>
+                    </NSpace>
+                  </template>
+
                   <div class="ecg-container">
                     <div class="ecg-waveform" ref="ecgChartRef">
-                      <!-- ECG Chart will be rendered here -->
-                      <div class="ecg-placeholder">
+                      <!-- ECG Chart will be rendered here in Phase 2 -->
+                      <div v-if="!isConnected" class="ecg-placeholder">
                         <NIcon size="48" color="#ccc">
                           <Activity />
                         </NIcon>
                         <p>ECG Waveform Visualization</p>
-                        <NText depth="3">Real-time ECG data will be displayed here</NText>
+                        <NText depth="3">
+                          {{ selectedDeviceId ? 'Connect to device to view real-time ECG data' : 'Select and connect to a medical device' }}
+                        </NText>
+                      </div>
+
+                      <div v-else class="ecg-connected">
+                        <NIcon size="48" color="#52c41a">
+                          <Activity />
+                        </NIcon>
+                        <p>Device Connected - ECG Data Streaming</p>
+                        <NText depth="3">12-Lead ECG waveforms will be displayed here in Phase 2</NText>
+                        <div class="ecg-data-info">
+                          <NSpace>
+                            <NTag type="info">{{ ecgData.length }} Active Leads</NTag>
+                            <NTag type="success" v-if="vitalSigns">HR: {{ vitalSigns.heartRate }} BPM</NTag>
+                            <NTag type="info" v-if="isTcpConnection">TCP Protocol</NTag>
+                          </NSpace>
+                        </div>
                       </div>
                     </div>
+
                     <div class="ecg-controls">
                       <NSpace>
                         <NSelect
-                          v-model:value="ecgLead"
-                          :options="ecgLeadOptions"
-                          style="width: 100px;"
-                        />
-                        <NSelect
-                          v-model:value="ecgSpeed"
-                          :options="ecgSpeedOptions"
+                          v-model:value="selectedGain"
+                          :options="gainOptions"
                           style="width: 120px;"
+                          placeholder="Gain"
+                          :disabled="!isConnected"
                         />
                         <NSelect
-                          v-model:value="ecgGain"
-                          :options="ecgGainOptions"
-                          style="width: 100px;"
+                          v-model:value="selectedSpeed"
+                          :options="speedOptions"
+                          style="width: 120px;"
+                          placeholder="Speed"
+                          :disabled="!isConnected"
                         />
+
+                        <!-- TCP Device Specific Controls -->
+                        <template v-if="isTcpConnection && isConnected">
+                          <NSelect
+                            v-model:value="selectedTcpGain"
+                            :options="tcpGainOptions"
+                            style="width: 100px;"
+                            placeholder="TCP Gain"
+                            @update:value="updateECGGain"
+                          />
+                          <NSelect
+                            v-model:value="selectedTcpEcgFilter"
+                            :options="tcpEcgFilterOptions"
+                            style="width: 120px;"
+                            placeholder="Filter"
+                            @update:value="updateECGFilter"
+                          />
+                        </template>
                       </NSpace>
                     </div>
                   </div>
@@ -184,7 +284,7 @@
               </NGi>
 
               <!-- Device Status -->
-              <NGi :span="4">
+              <!-- <NGi :span="4">
                 <NCard title="Device Status" class="device-status-card">
                   <NList>
                     <NListItem v-for="device in deviceStatus" :key="device.id">
@@ -207,7 +307,7 @@
                     </NListItem>
                   </NList>
                 </NCard>
-              </NGi>
+              </NGi> -->
 
               <!-- Recent Alerts -->
               <NGi :span="6">
@@ -291,7 +391,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import {
   NLayout,
   NLayoutContent,
@@ -324,46 +424,28 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import NavigationSidebar from '@/components/layout/NavigationSidebar.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import { usePatientMonitoring } from '@/composables/usePatientMonitoring'
+import type {
+  VitalSigns,
+  Patient,
+  DeviceStatus,
+  MonitoringAlert
+} from '@/types/medical'
 
-// Types based on CLAUDE.md specifications
-interface Patient {
-  id: string
-  name: string
-  room: string
-  medicalRecordNumber: string
+// Additional types for component-specific needs
+interface VitalStatusResult {
+  type: 'default' | 'success' | 'warning' | 'error'
+  label: string
 }
 
-interface VitalSigns {
-  heartRate: number
-  bloodPressure: {
-    systolic: number
-    diastolic: number
-  }
-  temperature: number
-  oxygenSaturation: number
-  respiratoryRate: number
-  timestamp: string
+interface PatientOption {
+  label: string
+  value: string
 }
 
-interface DeviceStatus {
-  id: string
-  name: string
-  type: 'ECG' | 'NIBP' | 'SpO2' | 'Temperature'
-  status: 'online' | 'offline' | 'error' | 'limit' | 'handle'
-  lastUpdate: string
-  company: string
-}
-
-interface MonitoringAlert {
-  id: string
-  patientId: string
-  type: 'critical' | 'warning' | 'info'
-  message: string
-  parameter: string
-  value: number
-  threshold: number
-  timestamp: string
-  acknowledged: boolean
+interface ECGOption {
+  label: string
+  value: string
 }
 
 const message = useMessage()
@@ -373,10 +455,39 @@ const authStore = useAuthStore()
 const navigationRef = ref()
 const ecgChartRef = ref()
 const selectedPatientId = ref<string | null>(null)
+const selectedDeviceId = ref<string | null>(null)
 const monitoringStatus = ref<'active' | 'inactive'>('inactive')
+
+// Initialize patient monitoring composable
+const {
+  vitalSigns,
+  ecgData,
+  patientInfo,
+  isConnected,
+  connectionStatus,
+  deviceOptions,
+  error,
+  isTcpConnection,
+  gainOptions,
+  speedOptions,
+  tcpGainOptions,
+  tcpEcgFilterOptions,
+  selectedGain,
+  selectedSpeed,
+  selectedTcpGain,
+  selectedTcpEcgFilter,
+  connect,
+  disconnect,
+  startNIBP,
+  stopNIBP,
+  updateECGGain,
+  updateECGFilter
+} = usePatientMonitoring(selectedDeviceId)
+
+// ECG display options (for UI compatibility)
 const ecgLead = ref('Lead II')
-const ecgSpeed = ref('25mm/s')
-const ecgGain = ref('1x')
+const ecgSpeed = computed(() => selectedSpeed.value.label)
+const ecgGain = computed(() => selectedGain.value.label)
 
 // Breadcrumbs
 const breadcrumbs = ref([
@@ -433,18 +544,34 @@ const mockAlerts: MonitoringAlert[] = [
 ]
 
 // Computed properties
-const patientOptions = computed(() =>
+const patientOptions = computed((): PatientOption[] =>
   mockPatients.map(patient => ({
     label: `${patient.name} (${patient.room})`,
     value: patient.id
   }))
 )
 
-const selectedPatient = computed(() =>
+const selectedPatient = computed((): Patient | undefined =>
   mockPatients.find(patient => patient.id === selectedPatientId.value)
 )
 
-const currentVitals = ref(mockVitals)
+// Replace mock data with real reactive data
+const currentVitals = computed((): VitalSigns => {
+  if (vitalSigns.value) {
+    return vitalSigns.value
+  }
+  // Fallback to default values when no data available
+  return {
+    heartRate: 0,
+    bloodPressure: { systolic: 0, diastolic: 0, map: 0 },
+    temperature: 0,
+    oxygenSaturation: 0,
+    respiratoryRate: 0,
+    pulseRate: 0,
+    timestamp: new Date().toISOString()
+  }
+})
+
 const deviceStatus = ref(mockDeviceStatus)
 const recentAlerts = ref(mockAlerts)
 const alertCount = computed(() => recentAlerts.value.filter(alert => !alert.acknowledged).length)
@@ -456,8 +583,8 @@ const vitalTrends = ref({
   oxygenSaturation: 'stable'
 })
 
-// ECG options
-const ecgLeadOptions = [
+// ECG options (currently unused but kept for future phases)
+const ecgLeadOptions: ECGOption[] = [
   { label: 'Lead I', value: 'Lead I' },
   { label: 'Lead II', value: 'Lead II' },
   { label: 'Lead III', value: 'Lead III' },
@@ -465,66 +592,130 @@ const ecgLeadOptions = [
   { label: 'V2', value: 'V2' }
 ]
 
-const ecgSpeedOptions = [
+const ecgSpeedOptions: ECGOption[] = [
   { label: '12.5mm/s', value: '12.5mm/s' },
   { label: '25mm/s', value: '25mm/s' },
   { label: '50mm/s', value: '50mm/s' }
 ]
 
-const ecgGainOptions = [
+const ecgGainOptions: ECGOption[] = [
   { label: '0.5x', value: '0.5x' },
   { label: '1x', value: '1x' },
   { label: '2x', value: '2x' }
 ]
 
 // Methods
-const getPatientInitials = (patient?: Patient) => {
+const getPatientInitials = (patient?: Patient): string => {
   if (!patient) return '?'
   return patient.name.split(' ').map(n => n[0]).join('').toUpperCase()
 }
 
-const handlePatientChange = (patientId: string) => {
+const handlePatientChange = (patientId: string): void => {
   selectedPatientId.value = patientId
   monitoringStatus.value = 'inactive'
   message.info(`Selected patient: ${selectedPatient.value?.name}`)
 }
 
-const handleClientChange = (clientId: string) => {
+const handleClientChange = (clientId: string): void => {
   console.log('Client changed to:', clientId)
 }
 
-const startMonitoring = () => {
+const startMonitoring = async (): Promise<void> => {
   if (monitoringStatus.value === 'active') {
+    // Stop monitoring
+    disconnect()
     monitoringStatus.value = 'inactive'
     message.warning('Monitoring stopped')
   } else {
-    monitoringStatus.value = 'active'
-    message.success('Monitoring started')
+    // Start monitoring
+    if (!selectedDeviceId.value) {
+      message.error('Please select a medical device first')
+      return
+    }
+
+    try {
+      await connect()
+      monitoringStatus.value = 'active'
+      message.success('Monitoring started')
+    } catch (err) {
+      message.error('Failed to start monitoring')
+      console.error('Monitoring error:', err)
+    }
   }
 }
 
-const getVitalStatus = (vitalType: string) => {
-  // Mock vital status logic
+// Handle device selection change
+const handleDeviceChange = (deviceId: string): void => {
+  selectedDeviceId.value = deviceId
+
+  if (monitoringStatus.value === 'active') {
+    // Auto-reconnect if currently monitoring
+    setTimeout(() => startMonitoring(), 500)
+  }
+}
+
+// Watch connection status for UI updates
+watch(isConnected, (connected) => {
+  if (!connected && monitoringStatus.value === 'active') {
+    monitoringStatus.value = 'inactive'
+  }
+})
+
+// Update monitoring status based on connection
+watch(connectionStatus, (status) => {
+  if (status === 'connected') {
+    monitoringStatus.value = 'active'
+  } else if (status === 'disconnected' || status === 'error') {
+    monitoringStatus.value = 'inactive'
+  }
+})
+
+const getVitalStatus = (vitalType: string): VitalStatusResult => {
   const vitals = currentVitals.value
+
+  // Return disconnected status if no data
+  if (!isConnected.value || !vitalSigns.value) {
+    return { type: 'default', label: 'No Data' }
+  }
+
   switch (vitalType) {
     case 'heartRate':
-      if (vitals.heartRate < 60 || vitals.heartRate > 100) return { type: 'warning', label: 'Abnormal' }
+      if (vitals.heartRate === 0) return { type: 'default', label: 'No Data' }
+      if (vitals.heartRate < 60) return { type: 'warning', label: 'Bradycardia' }
+      if (vitals.heartRate > 100) return { type: 'warning', label: 'Tachycardia' }
+      if (vitals.heartRate > 150) return { type: 'error', label: 'Critical High' }
       return { type: 'success', label: 'Normal' }
+
     case 'bloodPressure':
-      if (vitals.bloodPressure.systolic > 140) return { type: 'error', label: 'High' }
+      if (vitals.bloodPressure.systolic === 0) return { type: 'default', label: 'No Data' }
+      if (vitals.bloodPressure.systolic > 180 || vitals.bloodPressure.diastolic > 110)
+        return { type: 'error', label: 'Hypertensive Crisis' }
+      if (vitals.bloodPressure.systolic > 140 || vitals.bloodPressure.diastolic > 90)
+        return { type: 'warning', label: 'High' }
+      if (vitals.bloodPressure.systolic < 90 || vitals.bloodPressure.diastolic < 60)
+        return { type: 'warning', label: 'Low' }
       return { type: 'success', label: 'Normal' }
+
     case 'temperature':
-      if (vitals.temperature > 37.5 || vitals.temperature < 36) return { type: 'warning', label: 'Abnormal' }
+      if (vitals.temperature === 0) return { type: 'default', label: 'No Data' }
+      if (vitals.temperature > 38.5) return { type: 'error', label: 'High Fever' }
+      if (vitals.temperature > 37.5) return { type: 'warning', label: 'Fever' }
+      if (vitals.temperature < 35) return { type: 'error', label: 'Hypothermia' }
+      if (vitals.temperature < 36) return { type: 'warning', label: 'Low' }
       return { type: 'success', label: 'Normal' }
+
     case 'oxygenSaturation':
-      if (vitals.oxygenSaturation < 95) return { type: 'error', label: 'Low' }
+      if (vitals.oxygenSaturation === 0) return { type: 'default', label: 'No Data' }
+      if (vitals.oxygenSaturation < 90) return { type: 'error', label: 'Critical Low' }
+      if (vitals.oxygenSaturation < 95) return { type: 'warning', label: 'Low' }
       return { type: 'success', label: 'Normal' }
+
     default:
       return { type: 'default', label: 'Unknown' }
   }
 }
 
-const getVitalTrendColor = (vitalType: string) => {
+const getVitalTrendColor = (vitalType: string): string => {
   const trend = vitalTrends.value[vitalType as keyof typeof vitalTrends.value]
   switch (trend) {
     case 'up': return '#f5222d'
@@ -533,7 +724,7 @@ const getVitalTrendColor = (vitalType: string) => {
   }
 }
 
-const getDeviceStatusType = (status: string) => {
+const getDeviceStatusType = (status: string): 'success' | 'error' | 'warning' | 'default' => {
   switch (status) {
     case 'online': return 'success'
     case 'offline': return 'error'
@@ -544,7 +735,7 @@ const getDeviceStatusType = (status: string) => {
   }
 }
 
-const getAlertType = (alertType: string) => {
+const getAlertType = (alertType: string): 'error' | 'warning' | 'info' | 'default' => {
   switch (alertType) {
     case 'critical': return 'error'
     case 'warning': return 'warning'
@@ -553,7 +744,7 @@ const getAlertType = (alertType: string) => {
   }
 }
 
-const formatTime = (timestamp: string) => {
+const formatTime = (timestamp: string): string => {
   const date = new Date(timestamp)
   const now = new Date()
   const diffMs = now.getTime() - date.getTime()
@@ -565,13 +756,13 @@ const formatTime = (timestamp: string) => {
   return `${diffHours}h ${diffMins % 60}m ago`
 }
 
-const selectFirstPatient = () => {
+const selectFirstPatient = (): void => {
   if (mockPatients.length > 0) {
     selectedPatientId.value = mockPatients[0].id
   }
 }
 
-const acknowledgeAlert = (alertId: string) => {
+const acknowledgeAlert = (alertId: string): void => {
   const alert = recentAlerts.value.find(a => a.id === alertId)
   if (alert) {
     alert.acknowledged = true
@@ -579,19 +770,19 @@ const acknowledgeAlert = (alertId: string) => {
   }
 }
 
-const addNote = () => {
+const addNote = (): void => {
   message.info('Clinical notes feature coming soon')
 }
 
-const captureSnapshot = () => {
+const captureSnapshot = (): void => {
   message.info('Data snapshot captured')
 }
 
-const configureAlerts = () => {
+const configureAlerts = (): void => {
   message.info('Alert configuration coming soon')
 }
 
-const exportData = () => {
+const exportData = (): void => {
   message.info('Data export feature coming soon')
 }
 
@@ -624,6 +815,47 @@ onMounted(() => {
   flex-direction: column;
   gap: 24px;
   height: 100%;
+}
+
+.device-selection-card {
+  margin-bottom: 24px;
+}
+
+.device-selection-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.device-info {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.device-details h4 {
+  margin: 0 0 8px 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.device-meta {
+  display: flex;
+  gap: 8px;
+}
+
+.device-actions {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.error-message {
+  margin-top: 16px;
+  padding: 12px;
+  background-color: #fff2f0;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
 }
 
 .patient-header-card {
@@ -712,15 +944,21 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
-.ecg-placeholder {
+.ecg-placeholder,
+.ecg-connected {
   text-align: center;
   color: white;
 }
 
-.ecg-placeholder p {
+.ecg-placeholder p,
+.ecg-connected p {
   margin: 16px 0 8px 0;
   font-size: 18px;
   font-weight: 600;
+}
+
+.ecg-data-info {
+  margin-top: 16px;
 }
 
 .ecg-controls {

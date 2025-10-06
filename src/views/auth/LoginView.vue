@@ -130,7 +130,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   useMessage,
@@ -142,7 +142,8 @@ import {
   NIcon,
   NCard,
   NText,
-  NDivider
+  NDivider,
+  NSpin
 } from 'naive-ui'
 import { Mail, Lock, Heart, Users, FileText, Settings } from '@vicons/tabler'
 import { useAuthStore } from '@/stores/auth'
@@ -153,6 +154,7 @@ const authStore = useAuthStore()
 
 const formRef = ref<FormInst | null>(null)
 const loading = ref(false)
+const isLoadingConfig = ref(true)
 
 const formData = reactive({
   email: '',
@@ -194,8 +196,10 @@ const handleLogin = async () => {
       password: formData.password
     })
 
-    if (result.success) {
-      message.success('Login successful! Welcome to TeleMed Platform.')
+    if (result.success && result.userData) {
+      message.success(`Welcome ${result.userData.fullName || result.userData.username}`, {
+        duration: 3000
+      })
       router.push('/dashboard')
     } else {
       message.error(result.error || 'Login failed. Please check your credentials.')
@@ -206,6 +210,21 @@ const handleLogin = async () => {
     loading.value = false
   }
 }
+
+onMounted(async () => {
+  // Check for session notification
+  if (localStorage.getItem('sesnotify') === 'on') {
+    message.warning('Session expired. Please login again.', {
+      duration: 4000
+    })
+    localStorage.removeItem('sesnotify')
+  }
+
+  // Fetch distributor configuration
+  isLoadingConfig.value = true
+  await authStore.fetchDistributorConfig()
+  isLoadingConfig.value = false
+})
 </script>
 
 <style scoped>
